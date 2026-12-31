@@ -93,6 +93,10 @@ and [development server documentation](https://developer.hashicorp.com/vault/doc
 
 ## Development and tests
 
+CMake defines the C++ build and pins the upstream dependencies. The Makefile
+provides convenience targets for CMake and Docker Compose. Both examples use
+the same build and development workflow.
+
 Use `make test` to build the example, run the C++ configuration tests, and
 exercise Vault authentication, missing references, least-privilege policy,
 and literal-credential fallback against an isolated Compose project. Test

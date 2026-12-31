@@ -24,10 +24,9 @@ vault:
 postgres:
 	$(COMPOSE) up -d --wait postgres
 
-setup: up
-	./vault/setup
+setup: vault-setup
 
-vault-setup: vault
+vault-setup: up
 	./vault/setup
 
 run:
