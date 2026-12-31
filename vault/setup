@@ -1,33 +1,30 @@
-#!/usr/bin/env bash
+#!/bin/sh
+# Configure the disposable Vault and issue AppRole credentials for the app.
+set -eu
+umask 077
+cd "$(dirname "$0")/.."
 
-set -e
+vault() {
+  docker compose -f docker/docker-compose.yml exec -T \
+    -e VAULT_TOKEN=vault-plaintext-root-token \
+    -e VAULT_ADDR=http://127.0.0.1:8200 vault vault "$@"
+}
 
-VAULT_VERSION=1.6.1
-
-if [[ ! -f "bin/vault" ]]; then
-    mkdir -p bin
-
-    pushd bin
-
-    curl -O -L https://releases.hashicorp.com/vault/$VAULT_VERSION/vault_"$VAULT_VERSION"_linux_amd64.zip
-    unzip vault_"$VAULT_VERSION"_linux_amd64.zip
-    rm vault_"$VAULT_VERSION"_linux_amd64.zip
-
-    popd
+methods=$(vault auth list -format=json)
+if ! printf '%s' "$methods" | grep -q '"approle/"'; then
+  vault auth enable approle
 fi
+vault policy write example /config/example.hcl
+vault write auth/approle/role/client token_policies=example token_ttl=10m token_max_ttl=30m secret_id_ttl=1h
+vault kv put -mount=secret database dbuser=example dbpass=example-password
 
-export VAULT_ADDR=http://127.0.0.1:8200
-VAULT=bin/vault
+role_id=$(vault read -field=role_id auth/approle/role/client/role-id)
+secret_id=$(vault write -f -field=secret_id auth/approle/role/client/secret-id)
 
-$VAULT login
-$VAULT policy write example vault/example.hcl
-$VAULT auth enable approle
-$VAULT write auth/approle/role/client policies="example"
-ROLE_ID=$($VAULT read auth/approle/role/client/role-id | grep role_id | awk '{print $2}')
-SECRET_ID=$($VAULT write -f auth/approle/role/client/secret-id | grep -m1 secret_id | awk '{print $2}')
-$VAULT kv put secret/database vault:dbuser=postgres vault:dbpass=postgres
-
-rm -f .env
-
-echo "APPROLE_ROLE_ID=$ROLE_ID" >> .env
-echo "APPROLE_SECRET_ID=$SECRET_ID" >> .env
+# APP_ENV_FILE can be an absolute path for an isolated test run.
+env_file=${APP_ENV_FILE:-.env}
+temporary=$(mktemp "$env_file.XXXXXX")
+trap 'rm -f "$temporary"' EXIT
+printf 'APPROLE_ROLE_ID=%s\nAPPROLE_SECRET_ID=%s\n' "$role_id" "$secret_id" > "$temporary"
+mv "$temporary" "$env_file"
+echo "Wrote $env_file"
